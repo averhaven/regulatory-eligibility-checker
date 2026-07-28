@@ -16,6 +16,7 @@ import {
 import type {
   AmbiguityReason,
   CompoundedSubstance,
+  KnownSafeProvenance,
   SubstanceMatch,
 } from './shared/types.js';
 
@@ -33,6 +34,14 @@ export interface AmbiguousSubstanceSummary {
   name: string;
   casNumber?: string;
   ambiguityReasons: AmbiguityReason[];
+}
+
+/** A substance resolved via the curated known-safe allowlist rather than Annex VI. */
+export interface KnownSafeSubstanceSummary {
+  key: string;
+  name: string;
+  casNumber?: string;
+  knownSafe: KnownSafeProvenance;
 }
 
 export interface FormulationVerdict {
@@ -54,6 +63,12 @@ export interface FormulationVerdict {
    * on to route to the LLM+RAG path instead of trusting the deterministic verdict above as-is.
    */
   ambiguousSubstances: AmbiguousSubstanceSummary[];
+  /**
+   * Substances that had no Annex VI entry but resolved via the curated known-safe allowlist
+   * instead of escalating - recorded here with their review provenance so the "why was this
+   * treated as safe" decision is auditable in the verdict.
+   */
+  knownSafeSubstances: KnownSafeSubstanceSummary[];
 }
 
 /**
@@ -76,6 +91,17 @@ export function classifyFormulation(
       ...(substance.casNumber !== undefined && { casNumber: substance.casNumber }),
       ambiguityReasons: substance.ambiguityReasons,
     }));
+  const knownSafeSubstances = matched
+    .filter(
+      (substance): substance is typeof substance & { knownSafe: KnownSafeProvenance } =>
+        substance.knownSafe !== undefined,
+    )
+    .map((substance) => ({
+      key: substance.key,
+      name: substance.name,
+      ...(substance.casNumber !== undefined && { casNumber: substance.casNumber }),
+      knownSafe: substance.knownSafe,
+    }));
 
   return {
     formulationId: formulation.id,
@@ -85,5 +111,6 @@ export function classifyFormulation(
     cmr: classifyCmr(matched),
     coFormulantEligibility,
     ambiguousSubstances,
+    knownSafeSubstances,
   };
 }

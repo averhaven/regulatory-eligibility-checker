@@ -100,13 +100,11 @@ Still open — confirm when the relevant milestone starts:
   from `classifyCmr`'s existing GCL table in `cmr.ts` (a different, unrelated CLP Annex I
   mixture-classification limit — e.g. 0.3%/3.0% for reproductive toxicity 1A/1B/2, not
   0.1%).
-- **TODO: known-safe substance allowlist (Milestone 4.5, not yet built).** Under the
-  closed-world invariant, a substance genuinely absent from Annex VI (e.g. water — present in
-  nearly every real formulation) currently resolves as ambiguous/unmatched, the same as a
-  substance nobody has checked. The user considers a curated, provenance-tracked exception
-  list non-optional for the app to be usable on real formulations, but explicitly deferred it
-  as separate work rather than building it alongside Milestone 4's matcher — see Milestone 4.5
-  below.
+- ~~**TODO: known-safe substance allowlist (Milestone 4.5).**~~ Done — see Milestone 4.5
+  below. A curated, provenance-tracked allowlist (`src/data/known-safe/`, seeded with water,
+  glycerol, kaolin) is now consulted by `buildSubstanceMatcher` after an Annex VI miss, before
+  flagging `synonymMismatch`, resolving those substances as confirmed-clean known-safe matches
+  instead of escalating.
 - **PDF source set**: name the specific ECHA guidance documents to ingest (e.g. the CLP
   mixtures guidance document, Annex VI note-code explanations). Confirm at Milestone 5. Note
   the note-code _reference letters/numbers_ (A, B, C…, 1, 2, 3…) are now captured on real
@@ -299,17 +297,17 @@ in `substance-matcher.test.ts` runs the same 4 designed mock substances against 
 the discovery that boric acid's real entry fires all 3 of groupingEntry, relevantNoteCode,
 and missingScl simultaneously.
 
-### 4.5. Known-safe substance allowlist
+### 4.5. Known-safe substance allowlist — done
 
-Not yet built. A curated, explicitly human-reviewed, provenance-tracked list of substances
-(starting with water) that are confirmed non-hazardous despite having no Annex VI entry —
-checked by the matcher *after* an Annex VI miss, before flagging `synonymMismatch`, so they
+A curated, explicitly human-reviewed, provenance-tracked list of substances (seeded with
+water, glycerol, kaolin) that are confirmed non-hazardous despite having no Annex VI entry —
+checked by the matcher _after_ an Annex VI miss, before flagging `synonymMismatch`, so they
 resolve as a confirmed-clean match instead of escalating to the future LLM+RAG path. Motivated
 directly by real-world usability: water alone appears in nearly every mock formulation already
 (and would in essentially any real one), and routing it through ambiguity resolution every
 single time is both wasteful and not what a human reviewer would actually want flagged.
 
-Must stay a deliberate, curated exception list with its own recorded justification per entry
+Stays a deliberate, curated exception list with its own recorded justification per entry
 (who/when/why confirmed non-hazardous, and on what basis, given Annex VI's absence doesn't by
 itself mean non-hazardous — see the closed-world invariant, `docs/ARCHITECTURE.md`) — never a
 default "absence means safe" change to the matcher's own behavior, which would silently
@@ -317,6 +315,24 @@ reintroduce the exact false-negative risk the invariant exists to prevent for ev
 substance. Positioned between Milestone 4 (extends its matcher with one more lookup tier) and
 Milestone 5 (reduces how often the RAG path gets hit for cases that don't need it) — mirrors
 the existing "X.5" convention used for Milestone 2.5.
+
+Delivered: `src/schemas/known-safe.ts` (`KnownSafeSubstanceSchema` — `casNumber?`, `name`,
+`reviewedBy`, `reviewedOn`, `basis`); `src/data/known-safe/` (a third data tier, kept separate
+from clp-reference's fixture/generated split, seeding water/glycerol/kaolin with per-entry
+review provenance). `buildSubstanceMatcher(dataset, allowlist = [])` gains an opt-in allowlist
+parameter; on an Annex VI miss (post-CAS, post-name) it consults the allowlist and, on a hit,
+returns a confirmed-clean match — a synthetic empty-facet `ClpReferenceEntry` (so the substance
+is treated as known-not-toxic, _not_ unknown, and is correctly excluded from the >10%-unknown
+ATEmix correction), empty `ambiguityReasons`, and a `knownSafe` provenance record on
+`SubstanceMatch`. `FormulationVerdict` gains `knownSafeSubstances` (parallel to
+`ambiguousSubstances`) so the "why treated as safe" decision is auditable in the verdict. The
+allowlist is reached only after both dataset lookups miss, so it can never shadow real Annex VI
+data, and a substance in neither Annex VI nor the allowlist still escalates as `synonymMismatch`
+(closed-world invariant preserved). Tests: allowlist unit cases + real-dataset cases in
+`substance-matcher.test.ts` (water/glycerol/kaolin resolve known-safe against the real dataset;
+Dursban Technical still escalates), an end-to-end block in `formulation.test.ts` (water/glycerol
+excluded from the unknown-toxicity correction against the real dataset), and
+`src/data/known-safe/known-safe.test.ts` (schema + provenance validation).
 
 ### 5. PDF ingestion + RAG store
 
@@ -353,7 +369,7 @@ numbers.
 
 ## Status
 
-Milestones 1, 2, 2.5, 3, and 4 done. Milestone 2's reference dataset was a fixture, not real
+Milestones 1, 2, 2.5, 3, 4, and 4.5 done. Milestone 2's reference dataset was a fixture, not real
 ingested data (see the correction above); Milestone 2.5 supplied the real one
 (`src/data/clp-reference/generated/annex-vi.ts`, 3,740 entries from ATP23), ingested from
 the vendored Excel export via `src/data/clp-reference/ingestion/`. Milestone 3 added the
@@ -364,6 +380,8 @@ labeling. Two follow-ups remain open on Milestone 3: points 4-10 of the Annex, a
 replaced the `lookupByCasOrName` test stand-in with the real substance matcher
 (`buildSubstanceMatcher`), flagging ambiguity with a reason code and resolving the mock
 dataset's stale acetic acid ambiguous-case framing along the way — see Milestone 4 above and
-the corrected Milestone 2 follow-ups. Milestone 4.5 (known-safe substance allowlist) is logged
-as a real, non-optional future need but not yet built. Milestone 5 (PDF ingestion + RAG store)
-is next.
+the corrected Milestone 2 follow-ups. Milestone 4.5 added the known-safe substance allowlist
+(`src/data/known-safe/`, seeded with water/glycerol/kaolin) as a third, provenance-tracked data
+tier the matcher consults after an Annex VI miss — resolving those fillers as confirmed-clean
+known-safe matches instead of escalating, without weakening the closed-world invariant for any
+other substance. Milestone 5 (PDF ingestion + RAG store) is next.

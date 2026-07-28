@@ -40,6 +40,13 @@ export interface AmbiguityReason {
   detail: string;
 }
 
+/** Review provenance for a substance resolved via the curated known-safe allowlist. */
+export interface KnownSafeProvenance {
+  reviewedBy: string;
+  reviewedOn: string;
+  basis: string;
+}
+
 /**
  * The result of matching one `CompoundedSubstance` against a CLP reference dataset.
  * `reference: undefined` means no reference entry was found at all - for acute toxicity this
@@ -49,10 +56,18 @@ export interface AmbiguityReason {
  * safe for the deterministic path; non-empty flags why this substance would need to branch to
  * the future LLM+RAG path instead (Milestone 7) - it doesn't change how today's hazard-class
  * math treats `reference`.
+ *
+ * `knownSafe` is present only when the substance had no Annex VI entry but resolved via the
+ * curated known-safe allowlist: a defined empty-facet `reference` (so it's treated as
+ * known-not-toxic, not unknown), empty `ambiguityReasons` (a clean match, no escalation), and
+ * this recorded review provenance. It is a per-substance curated exception, never a default
+ * "absence means safe" - a substance in neither Annex VI nor the allowlist still escalates as
+ * `synonymMismatch`.
  */
 export interface SubstanceMatch {
   reference: ClpReferenceEntry | undefined;
   ambiguityReasons: AmbiguityReason[];
+  knownSafe?: KnownSafeProvenance;
 }
 
 /** A `CompoundedSubstance` joined to its match result against the CLP reference dataset. */

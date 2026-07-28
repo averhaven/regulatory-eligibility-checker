@@ -1,4 +1,5 @@
 import type { ClpReferenceEntry } from '../../schemas/clp-reference.js';
+import type { KnownSafeSubstance } from '../../schemas/known-safe.js';
 import type {
   AmbiguityReason,
   CompoundedSubstance,
@@ -70,15 +71,37 @@ function ambiguityReasonsFor(
 }
 
 /**
+ * Builds the empty-facet reference entry a known-safe allowlist hit resolves to: known, but
+ * with no hazard classification on any of the 3 v1 classes (mirrors how water/glycerol/kaolin
+ * are shaped in the fixture dataset). A defined-but-empty reference means the hazard math
+ * treats the substance as known-not-toxic, NOT as unknown toxicity - see `SubstanceMatch`.
+ */
+function knownSafeReference(safe: KnownSafeSubstance): ClpReferenceEntry {
+  return {
+    indexNumber: `known-safe allowlist (no Annex VI entry, CAS ${safe.casNumber ?? 'n/a'})`,
+    ...(safe.casNumber !== undefined && { casNumber: safe.casNumber }),
+    name: safe.name,
+    acuteToxicity: { oral: null },
+    skinEyeCorrosion: { classifications: [] },
+    cmr: { classifications: [] },
+  };
+}
+
+/**
  * Builds a substance matcher over a CLP reference dataset (either the small hand-authored
  * fixture or the real ingested Annex VI dataset). CAS-number match, falling back to exact
  * case-insensitive name match; flags ambiguity with a reason code so a workflow knows when to
  * branch to the LLM+RAG path instead of trusting the deterministic path (see
  * `docs/PLAN.md`'s Milestone 4). This does not do fuzzy or synonym resolution itself - an
  * unrecognized name is flagged `synonymMismatch`, not guessed at.
+ *
+ * `allowlist` is the curated known-safe exception list, consulted only after both CAS and
+ * name lookups miss the dataset, before flagging `synonymMismatch` - so it can never shadow
+ * real Annex VI data, and a substance in neither still escalates as unmatched.
  */
 export function buildSubstanceMatcher(
   dataset: ClpReferenceEntry[],
+  allowlist: KnownSafeSubstance[] = [],
 ): (substance: CompoundedSubstance) => SubstanceMatch {
   const byCas = new Map<string, ClpReferenceEntry[]>();
   const byName = new Map<string, ClpReferenceEntry[]>();
@@ -90,6 +113,15 @@ export function buildSubstanceMatcher(
     }
     pushInto(byName, entry.name.toLowerCase(), entry);
     pushInto(byIndexNumber, entry.indexNumber, entry);
+  }
+
+  const safeByCas = new Map<string, KnownSafeSubstance>();
+  const safeByName = new Map<string, KnownSafeSubstance>();
+  for (const safe of allowlist) {
+    if (safe.casNumber !== undefined) {
+      safeByCas.set(safe.casNumber, safe);
+    }
+    safeByName.set(safe.name.toLowerCase(), safe);
   }
 
   return function match(substance: CompoundedSubstance): SubstanceMatch {
@@ -114,6 +146,21 @@ export function buildSubstanceMatcher(
       const nameHits = byName.get(substance.name.toLowerCase());
       const [firstNameHit] = nameHits ?? [];
       if (firstNameHit === undefined) {
+        const safe =
+          (substance.casNumber !== undefined
+            ? safeByCas.get(substance.casNumber)
+            : undefined) ?? safeByName.get(substance.name.toLowerCase());
+        if (safe !== undefined) {
+          return {
+            reference: knownSafeReference(safe),
+            ambiguityReasons: [],
+            knownSafe: {
+              reviewedBy: safe.reviewedBy,
+              reviewedOn: safe.reviewedOn,
+              basis: safe.basis,
+            },
+          };
+        }
         return {
           reference: undefined,
           ambiguityReasons: [
