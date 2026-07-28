@@ -10,7 +10,7 @@ Given a formulation — a list of formulants, each with its own declared composi
 determine EU CLP mixture classification by:
 
 1. Compounding every substance's declared concentration through formulant % → product %.
-2. Summing per hazard class across the *whole formulation*.
+2. Summing per hazard class across the _whole formulation_.
 3. Comparing the total against CLP thresholds (generic limits, or substance-specific
    limits from ECHA's C&L Inventory / Annex VI).
 

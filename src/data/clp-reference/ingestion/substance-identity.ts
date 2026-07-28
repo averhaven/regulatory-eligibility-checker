@@ -58,7 +58,10 @@ export function expandSubstanceIdentities(
   if (!nameTagged) {
     if (nameLines.length > 1) {
       return {
-        reject: { rawText, reason: 'multi-line chemical name without consistent bracket tags' },
+        reject: {
+          rawText,
+          reason: 'multi-line chemical name without consistent bracket tags',
+        },
       };
     }
     return {
@@ -71,7 +74,10 @@ export function expandSubstanceIdentities(
   const casTagged = parseBracketTaggedLines(casNoCell);
   if (!casTagged) {
     return {
-      reject: { rawText, reason: 'chemical name is bracket-tagged but CAS No column is not' },
+      reject: {
+        rawText,
+        reason: 'chemical name is bracket-tagged but CAS No column is not',
+      },
     };
   }
 
@@ -84,6 +90,8 @@ export function expandSubstanceIdentities(
   }
 
   return {
-    identities: nameTagged.map(({ tag, text }) => makeIdentity(text, normalizeCas(casByTag.get(tag)))),
+    identities: nameTagged.map(({ tag, text }) =>
+      makeIdentity(text, normalizeCas(casByTag.get(tag))),
+    ),
   };
 }

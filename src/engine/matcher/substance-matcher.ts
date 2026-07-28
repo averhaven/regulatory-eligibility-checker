@@ -91,9 +91,9 @@ function knownSafeReference(safe: KnownSafeSubstance): ClpReferenceEntry {
  * Builds a substance matcher over a CLP reference dataset (either the small hand-authored
  * fixture or the real ingested Annex VI dataset). CAS-number match, falling back to exact
  * case-insensitive name match; flags ambiguity with a reason code so a workflow knows when to
- * branch to the LLM+RAG path instead of trusting the deterministic path (see
- * `docs/PLAN.md`'s Milestone 4). This does not do fuzzy or synonym resolution itself - an
- * unrecognized name is flagged `synonymMismatch`, not guessed at.
+ * branch to the LLM+RAG path instead of trusting the deterministic path. This does not do
+ * fuzzy or synonym resolution itself - an unrecognized name is flagged `synonymMismatch`,
+ * not guessed at.
  *
  * `allowlist` is the curated known-safe exception list, consulted only after both CAS and
  * name lookups miss the dataset, before flagging `synonymMismatch` - so it can never shadow

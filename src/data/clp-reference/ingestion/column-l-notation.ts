@@ -77,7 +77,11 @@ export function parseSclLine(line: string): SclLine | undefined {
   if (!structure) return undefined;
   const concentrationPercent = parseThresholdExpr(structure.thresholdExpr);
   if (concentrationPercent === undefined) return undefined;
-  return { hazardText: structure.hazardText, hCode: structure.hCode, concentrationPercent };
+  return {
+    hazardText: structure.hazardText,
+    hCode: structure.hCode,
+    concentrationPercent,
+  };
 }
 
 /** Bare footnote-reference lines seen in real column L cells, e.g. "*" or "* oral" —
@@ -110,7 +114,10 @@ export type ColumnLLineResult =
  */
 export function classifyColumnLLine(
   line: string,
-  hazardClassifier: (classText: string, hCode: string) => HazardLineResult = classifyHazardLine,
+  hazardClassifier: (
+    classText: string,
+    hCode: string,
+  ) => HazardLineResult = classifyHazardLine,
 ): ColumnLLineResult {
   const trimmed = line.trim();
 
@@ -124,7 +131,9 @@ export function classifyColumnLLine(
 
   const ate = parseAteLine(trimmed);
   if (ate) {
-    return ate.route === 'oral' ? { kind: 'oralAte', value: ate.value } : { kind: 'discardedAte' };
+    return ate.route === 'oral'
+      ? { kind: 'oralAte', value: ate.value }
+      : { kind: 'discardedAte' };
   }
 
   const structure = parseSclLineStructure(trimmed);
@@ -140,7 +149,8 @@ export function classifyColumnLLine(
     if (concentrationPercent === undefined) {
       return {
         kind: 'reject',
-        reason: 'unrecognized concentration-limit expression for a v1-relevant classification',
+        reason:
+          'unrecognized concentration-limit expression for a v1-relevant classification',
       };
     }
     return { kind: 'scl', entry: { target: classified, concentrationPercent } };

@@ -6,8 +6,8 @@ import { parseClpExportRow, type RawClpExportRow } from '../loader.js';
  * real Annex VI harmonised-classification entries closely enough to exercise the engine's
  * math (see engine tests). NOT extracted from a downloaded ECHA export or independently
  * verified against one — no such source file exists in this repo. Do not treat these
- * entries as authoritative for a real formulation; see docs/PLAN.md Milestone 2.5 for the
- * real Annex VI ingestion pipeline this dataset is a stand-in for.
+ * entries as authoritative for a real formulation; see `src/data/clp-reference/generated/`
+ * for the real, ingested Annex VI dataset this fixture is a stand-in for.
  */
 const rawRows: RawClpExportRow[] = [
   {

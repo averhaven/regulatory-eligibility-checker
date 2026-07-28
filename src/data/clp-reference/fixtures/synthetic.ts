@@ -15,7 +15,7 @@ export const syntheticNoteConditionedEntry = parseClpExportRow({
   noteCodes: [
     'SYNTHETIC NOTE: classification applies only to material meeting a stated physical-form ' +
       "condition - resolving whether it applies is not this engine's job (TODO: future " +
-      "RAG+LLM territory). The engine only needs to apply the SCL and surface this note in " +
+      'RAG+LLM territory). The engine only needs to apply the SCL and surface this note in ' +
       'provenance.',
   ],
 });

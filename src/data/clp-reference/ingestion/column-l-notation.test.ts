@@ -8,7 +8,10 @@ import {
 
 describe('parseAteLine', () => {
   it('parses an oral ATE line', () => {
-    expect(parseAteLine('oral: ATE = 890.0 mg/kg bw')).toEqual({ route: 'oral', value: 890 });
+    expect(parseAteLine('oral: ATE = 890.0 mg/kg bw')).toEqual({
+      route: 'oral',
+      value: 890,
+    });
   });
 
   it('parses an inhalation ATE line', () => {
@@ -67,12 +70,17 @@ describe('classifyColumnLLine', () => {
   it('classifies a v1-relevant SCL line into an SclEntry', () => {
     expect(classifyColumnLLine('Eye Dam. 1; H318: C ≥ 22.0%')).toEqual({
       kind: 'scl',
-      entry: { target: { kind: 'skinEye', classification: 'eyeDam1' }, concentrationPercent: 22 },
+      entry: {
+        target: { kind: 'skinEye', classification: 'eyeDam1' },
+        concentrationPercent: 22,
+      },
     });
   });
 
   it('discards an SCL line for a non-v1 hazard class', () => {
-    expect(classifyColumnLLine('Skin Sens. 1; H317: C ≥ 1.0%')).toEqual({ kind: 'discardedScl' });
+    expect(classifyColumnLLine('Skin Sens. 1; H317: C ≥ 1.0%')).toEqual({
+      kind: 'discardedScl',
+    });
   });
 
   it('propagates a hazard-classifier reject as a line reject', () => {
@@ -100,8 +108,14 @@ describe('parseColumnL', () => {
 
     expect(result.oralAteMgPerKg).toBe(890);
     expect(result.sclEntries).toEqual([
-      { target: { kind: 'skinEye', classification: 'eyeDam1' }, concentrationPercent: 22 },
-      { target: { kind: 'skinEye', classification: 'eyeIrrit2' }, concentrationPercent: 14 },
+      {
+        target: { kind: 'skinEye', classification: 'eyeDam1' },
+        concentrationPercent: 22,
+      },
+      {
+        target: { kind: 'skinEye', classification: 'eyeIrrit2' },
+        concentrationPercent: 14,
+      },
     ]);
     expect(result.rejects).toHaveLength(1);
     expect(result.rejects[0]?.rawText).toBe('this line is garbage');

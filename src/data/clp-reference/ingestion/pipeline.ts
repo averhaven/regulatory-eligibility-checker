@@ -37,7 +37,11 @@ export async function runIngestion(): Promise<IngestionResult> {
   for (const sheetRow of sheetRows) {
     const assembled = assembleRowsForSheetRow(sheetRow);
     for (const raw of assembled.rows) {
-      rawRows.push({ raw, sourceRowNumber: sheetRow.rowNumber, sourceIndexNumber: sheetRow.indexNumber });
+      rawRows.push({
+        raw,
+        sourceRowNumber: sheetRow.rowNumber,
+        sourceIndexNumber: sheetRow.indexNumber,
+      });
     }
     rejects.push(...assembled.rejects);
   }

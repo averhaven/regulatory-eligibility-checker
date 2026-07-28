@@ -30,7 +30,7 @@ export interface CoFormulantEligibilityVerdict {
  * v1 scope: only points 1-3 (CMR 1A/1B) are implemented. Points 4-10 of the Annex (POPs
  * Annexes I-V, REACH SVHC candidate list, REACH Annex XVII restrictions, biocidal product
  * decisions, and 1107/2009 Annex II's broader active-substance criteria) need reference
- * data this project doesn't ingest yet - see docs/PLAN.md.
+ * data this project doesn't ingest yet.
  */
 export function classifyCoFormulantEligibility(
   substances: MatchedSubstance[],

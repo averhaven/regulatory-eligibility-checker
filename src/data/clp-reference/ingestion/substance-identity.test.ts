@@ -37,7 +37,10 @@ describe('expandSubstanceIdentities', () => {
       identities: [
         { name: 'perboric acid, sodium salt', casNumber: '11138-47-9' },
         { name: 'perboric acid, sodium salt, monohydrate', casNumber: '12040-72-1' },
-        { name: 'perboric acid (HBO(O2)), sodium salt, monohydrate', casNumber: '10332-33-9' },
+        {
+          name: 'perboric acid (HBO(O2)), sodium salt, monohydrate',
+          casNumber: '10332-33-9',
+        },
         { name: 'sodium peroxoborate', casNumber: undefined },
         { name: 'sodium perborate', casNumber: '15120-21-5' },
       ],
@@ -55,7 +58,10 @@ describe('expandSubstanceIdentities', () => {
   });
 
   it('rejects a bracket-tag mismatch between name and CAS columns', () => {
-    const result = expandSubstanceIdentities('foo [1]\nbar [2]', '111-11-1 [1]\n222-22-2 [3]');
+    const result = expandSubstanceIdentities(
+      'foo [1]\nbar [2]',
+      '111-11-1 [1]\n222-22-2 [3]',
+    );
     expect('reject' in result).toBe(true);
   });
 });

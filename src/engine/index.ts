@@ -50,7 +50,7 @@ export interface FormulationVerdict {
    * Whether this formulation may be authorised for sale as a plant protection product,
    * per Reg. (EU) 2023/574's co-formulant ban (points 1-3 in v1 - see
    * coFormulantEligibility). The 3 CLP hazard verdicts below are classification/labelling
-   * outputs, not authorisation cut-offs themselves - see docs/PLAN.md.
+   * outputs, not authorisation cut-offs themselves.
    */
   eligible: boolean;
   acuteToxicity: AcuteToxicityVerdict;
@@ -58,9 +58,9 @@ export interface FormulationVerdict {
   cmr: CmrVerdict;
   coFormulantEligibility: CoFormulantEligibilityVerdict;
   /**
-   * Every matched substance flagged by the matcher as needing review (see
-   * `docs/PLAN.md`'s Milestone 4) - the signal a future workflow (Milestone 7) would branch
-   * on to route to the LLM+RAG path instead of trusting the deterministic verdict above as-is.
+   * Every matched substance flagged by `buildSubstanceMatcher` as needing review - the
+   * signal a future workflow would branch on to route to the LLM+RAG path instead of
+   * trusting the deterministic verdict above as-is.
    */
   ambiguousSubstances: AmbiguousSubstanceSummary[];
   /**

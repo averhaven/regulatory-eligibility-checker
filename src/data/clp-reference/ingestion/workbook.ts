@@ -27,7 +27,10 @@ function cellText(value: ExcelJS.CellValue): string {
   if (typeof value === 'number') return String(value);
   if (value instanceof Date) return value.toISOString();
   if (typeof value === 'object' && 'richText' in value) {
-    return value.richText.map((run) => run.text).join('').trim();
+    return value.richText
+      .map((run) => run.text)
+      .join('')
+      .trim();
   }
   if (typeof value === 'object' && 'text' in value) {
     return String(value.text).trim();
@@ -55,7 +58,9 @@ export function extractAnnexViRows(sheet: ExcelJS.Worksheet): AnnexViRowInput[] 
       chemicalName: cellText(excelRow.getCell(COLUMNS.chemicalName).value),
       casNo: cellText(excelRow.getCell(COLUMNS.casNo).value),
       hazardClassCodes: cellText(excelRow.getCell(COLUMNS.hazardClassCodes).value),
-      hazardStatementCodes: cellText(excelRow.getCell(COLUMNS.hazardStatementCodes).value),
+      hazardStatementCodes: cellText(
+        excelRow.getCell(COLUMNS.hazardStatementCodes).value,
+      ),
       mSclAte: cellText(excelRow.getCell(COLUMNS.mSclAte).value),
       notes: cellText(excelRow.getCell(COLUMNS.notes).value),
     });
@@ -73,13 +78,18 @@ export function extractAnnexViRows(sheet: ExcelJS.Worksheet): AnnexViRowInput[] 
  * written to a throwaway temp file rather than loaded from a buffer directly — ExcelJS's
  * bundled types pin an incompatible `Buffer` generic that only `readFile(path)` avoids.
  */
-async function loadWorkbookAvoidingReservedSheetName(filePath: string): Promise<ExcelJS.Workbook> {
+async function loadWorkbookAvoidingReservedSheetName(
+  filePath: string,
+): Promise<ExcelJS.Workbook> {
   const buffer = await readFile(filePath);
   const zip = await JSZip.loadAsync(buffer);
   const workbookXmlPart = zip.file('xl/workbook.xml');
   if (workbookXmlPart) {
     const workbookXml = await workbookXmlPart.async('text');
-    zip.file('xl/workbook.xml', workbookXml.replace('name="History"', 'name="History_orig"'));
+    zip.file(
+      'xl/workbook.xml',
+      workbookXml.replace('name="History"', 'name="History_orig"'),
+    );
   }
   const patchedBuffer = await zip.generateAsync({ type: 'nodebuffer' });
 
