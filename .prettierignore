@@ -1,0 +1,4 @@
+# Auto-generated from the vendored Annex VI export via `npm run ingest:annex-vi` — never
+# hand-edited or reformatted. Letting prettier rewrite this JSON's whitespace would create
+# spurious diffs against the ingestion pipeline's actual output on every `npm run format`.
+src/data/clp-reference/generated/

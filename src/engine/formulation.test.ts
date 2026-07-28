@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildSubstanceMatcher, classifyFormulation } from './index.js';
 import { clpReferenceDataset } from '../data/clp-reference/fixtures/dataset.js';
+import { annexViDataset } from '../data/clp-reference/generated/annex-vi.js';
+import { knownSafeAllowlist } from '../data/known-safe/known-safe.js';
 import {
   agriguard480ec,
   agriguard480ecPlus,
@@ -169,5 +171,55 @@ describe('classifyFormulation.ambiguousSubstances (against the small fixture)', 
     expect(byName.get('Formaldehyde')?.ambiguityReasons.map((r) => r.code)).toEqual([
       'missingScl',
     ]);
+  });
+});
+
+/**
+ * The known-safe allowlist (Milestone 4.5) in the full pipeline, run against the REAL Annex VI
+ * dataset (where water/glycerol have no entry, unlike the fixture, which models them as
+ * empty-facet rows). Without the allowlist they escalate as synonymMismatch AND count as
+ * unknown toxicity in the ATEmix correction; with it they resolve as known-safe and drop out of
+ * both. agriguard480ec carries water (29.5% of product) and glycerol (9%).
+ */
+describe('classifyFormulation.knownSafeSubstances (against the real Annex VI dataset)', () => {
+  const matchReal = buildSubstanceMatcher(annexViDataset);
+  const matchRealWithAllowlist = buildSubstanceMatcher(
+    annexViDataset,
+    knownSafeAllowlist,
+  );
+
+  it('resolves water and glycerol as known-safe instead of escalating them', () => {
+    const withAllowlist = classifyFormulation(agriguard480ec, matchRealWithAllowlist);
+
+    const safeNames = withAllowlist.knownSafeSubstances.map((s) => s.name).sort();
+    expect(safeNames).toEqual(['Glycerol', 'Water']);
+    for (const safe of withAllowlist.knownSafeSubstances) {
+      expect(safe.knownSafe.reviewedBy).toBeTruthy();
+      expect(safe.knownSafe.basis).toBeTruthy();
+    }
+
+    // Known-safe substances are a clean match, so they must NOT also appear as ambiguous.
+    const ambiguousNames = withAllowlist.ambiguousSubstances.map((s) => s.name);
+    expect(ambiguousNames).not.toContain('Water');
+    expect(ambiguousNames).not.toContain('Glycerol');
+  });
+
+  it('excludes allowlisted fillers from the >10%-unknown acute-toxicity correction', () => {
+    const withoutAllowlist = classifyFormulation(agriguard480ec, matchReal);
+    const withAllowlist = classifyFormulation(agriguard480ec, matchRealWithAllowlist);
+
+    // Without the allowlist, water + glycerol are unmatched -> counted as unknown toxicity,
+    // inflating the unknown fraction. With it, only "Dursban Technical" (15.75%) is unknown -
+    // matching the fixture-based test above, where water/glycerol are known empty-facet rows.
+    expect(withAllowlist.acuteToxicity.unknownConcentrationPercent).toBeCloseTo(15.75, 5);
+    expect(withoutAllowlist.acuteToxicity.unknownConcentrationPercent).toBeGreaterThan(
+      withAllowlist.acuteToxicity.unknownConcentrationPercent,
+    );
+  });
+
+  it('leaves knownSafeSubstances empty when no allowlist is supplied', () => {
+    const withoutAllowlist = classifyFormulation(agriguard480ec, matchReal);
+
+    expect(withoutAllowlist.knownSafeSubstances).toEqual([]);
   });
 });

@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ClpReferenceEntry } from '../../schemas/clp-reference.js';
+import type { KnownSafeSubstance } from '../../schemas/known-safe.js';
 import type { CompoundedSubstance } from '../shared/types.js';
 import { annexViDataset } from '../../data/clp-reference/generated/annex-vi.js';
+import { knownSafeAllowlist } from '../../data/known-safe/known-safe.js';
 import { compoundFormulation } from '../shared/compound.js';
-import {
-  agriguard480ec,
-  fieldclearDust,
-} from '../../data/mock/formulations/index.js';
+import { agriguard480ec, fieldclearDust } from '../../data/mock/formulations/index.js';
 import { buildSubstanceMatcher } from './substance-matcher.js';
 
 function entry(
@@ -208,8 +207,66 @@ describe('buildSubstanceMatcher', () => {
     ).toBe(true);
   });
 
+  describe('with a known-safe allowlist', () => {
+    const allowlist: KnownSafeSubstance[] = [
+      {
+        casNumber: '7732-18-5',
+        name: 'Water',
+        reviewedBy: 'Reviewer',
+        reviewedOn: '2026-07-28',
+        basis: 'no harmonised Annex VI classification; recognised non-hazardous solvent',
+      },
+    ];
+
+    it('resolves an allowlisted substance (by CAS) as a clean, known-safe match', () => {
+      const match = buildSubstanceMatcher([], allowlist);
+
+      const result = match(substance({ name: 'Water', casNumber: '7732-18-5' }));
+
+      expect(result.reference).toBeDefined();
+      expect(result.reference?.acuteToxicity.oral).toBeNull();
+      expect(result.reference?.skinEyeCorrosion.classifications).toEqual([]);
+      expect(result.reference?.cmr.classifications).toEqual([]);
+      expect(result.ambiguityReasons).toEqual([]);
+      expect(result.knownSafe?.reviewedBy).toBe('Reviewer');
+    });
+
+    it('resolves an allowlisted substance by name when no CAS is declared', () => {
+      const match = buildSubstanceMatcher([], allowlist);
+
+      const result = match(substance({ name: 'water' }));
+
+      expect(result.reference).toBeDefined();
+      expect(result.ambiguityReasons).toEqual([]);
+      expect(result.knownSafe).toBeDefined();
+    });
+
+    it('still flags synonymMismatch for a substance in neither the dataset nor the allowlist', () => {
+      const match = buildSubstanceMatcher([], allowlist);
+
+      const result = match(substance({ name: 'Some Unknown Substance' }));
+
+      expect(result.reference).toBeUndefined();
+      expect(result.ambiguityReasons.map((r) => r.code)).toEqual(['synonymMismatch']);
+      expect(result.knownSafe).toBeUndefined();
+    });
+
+    it('does not let the allowlist shadow a real dataset entry with the same CAS', () => {
+      const dataset = [
+        entry({ indexNumber: '001-001-00-1', casNumber: '7732-18-5', name: 'Water' }),
+      ];
+      const match = buildSubstanceMatcher(dataset, allowlist);
+
+      const result = match(substance({ name: 'Water', casNumber: '7732-18-5' }));
+
+      expect(result.reference?.indexNumber).toBe('001-001-00-1');
+      expect(result.knownSafe).toBeUndefined();
+    });
+  });
+
   describe('against the real Annex VI dataset', () => {
     const match = buildSubstanceMatcher(annexViDataset);
+    const matchWithAllowlist = buildSubstanceMatcher(annexViDataset, knownSafeAllowlist);
 
     it('flags boric acid with both groupingEntry and relevantNoteCode', () => {
       const result = match(substance({ name: 'boric acid', casNumber: '10043-35-3' }));
@@ -263,6 +320,40 @@ describe('buildSubstanceMatcher', () => {
 
       expect(result.reference).toBeDefined();
       expect(result.ambiguityReasons).toEqual([]);
+    });
+
+    it.each(['7732-18-5', '56-81-5', '1332-58-7'])(
+      'escalates the allowlisted substance (CAS %s) as synonymMismatch without the allowlist',
+      (casNumber) => {
+        const result = match(substance({ name: 'Ignored', casNumber }));
+
+        expect(result.reference).toBeUndefined();
+        expect(result.ambiguityReasons.map((r) => r.code)).toEqual(['synonymMismatch']);
+      },
+    );
+
+    it.each([
+      ['Water', '7732-18-5'],
+      ['Glycerol', '56-81-5'],
+      ['Kaolin', '1332-58-7'],
+    ])(
+      'resolves %s (no Annex VI entry) as known-safe once the allowlist is supplied',
+      (name, casNumber) => {
+        const result = matchWithAllowlist(substance({ name, casNumber }));
+
+        expect(result.reference).toBeDefined();
+        expect(result.ambiguityReasons).toEqual([]);
+        expect(result.knownSafe).toBeDefined();
+      },
+    );
+
+    it('still escalates a non-allowlisted unmatched substance (Dursban Technical) even with the allowlist', () => {
+      const compounded = compoundedByName(agriguard480ec, 'Dursban Technical');
+      const result = matchWithAllowlist(compounded);
+
+      expect(result.reference).toBeUndefined();
+      expect(result.ambiguityReasons.map((r) => r.code)).toEqual(['synonymMismatch']);
+      expect(result.knownSafe).toBeUndefined();
     });
   });
 });

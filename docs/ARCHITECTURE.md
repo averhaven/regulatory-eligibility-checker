@@ -50,19 +50,19 @@ structured data, not free text.
 
 ## Components
 
-| Component | Job | Mastra primitive |
-|---|---|---|
-| Mock formulation/formulant DB | Hand-authored fictional dataset | Zod schema + JSON |
+| Component                                          | Job                                                                                                                                                                                                                                                                                                                                          | Mastra primitive                                                                                                                                         |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mock formulation/formulant DB                      | Hand-authored fictional dataset                                                                                                                                                                                                                                                                                                              | Zod schema + JSON                                                                                                                                        |
 | Reference data sourcing + Annex VI notation parser | Parses ECHA's vendored Annex VI Excel export — free-text notation cells (SCL conditions, category-conditioned entries, note-code references) — into `RawClpExportRow`s; records provenance (ATP version, ingestion date). Acquisition itself was manual (the xlsx was downloaded once and committed, not fetched by this script — see below) | Script (`src/data/clp-reference/ingestion/`, run offline via `npm run ingest:annex-vi`, output committed — not a live workflow Tool touched per-request) |
-| CLP reference loader | Normalizes `RawClpExportRow`s into engine-facing `ClpReferenceEntry`s (Table 3.1.2 category→ATE conversion, etc.) — fed by both the hand-authored fixture rows and the real ingestion pipeline's output | Tool |
-| Substance matcher | CAS/synonym match, flags ambiguity with a reason code; enforces the closed-world invariant above | Tool |
-| PDF ingestion + RAG store | Chunks/embeds ECHA guidance PDFs | RAG pipeline |
-| Hazard-class summation engine | One pure function per hazard class | Tools |
-| Co-formulant eligibility checker | Reg. (EU) 2023/574 Annex points 1-3 — CMR 1A/1B substance-identity ban, independent of the hazard-class summation engine | Tool |
-| Note-code/ambiguity resolver | The one genuine LLM judgment point: reads retrieved PDF text, returns structured citation | Agent step (embedded, not top-level) |
-| Output formatter | Assembles verdict + citations, including which Annex VI/ATP version was checked | Workflow step (deterministic) |
-| Orchestration | decompose → match → branch(clean/ambiguous) → aggregate → classify → format | Workflow (`.then()`/`.branch()`) |
-| Eval suite | Vitest for engine; Mastra evals/scorers for citation validity + groundedness + adversarial cases | Evals |
+| CLP reference loader                               | Normalizes `RawClpExportRow`s into engine-facing `ClpReferenceEntry`s (Table 3.1.2 category→ATE conversion, etc.) — fed by both the hand-authored fixture rows and the real ingestion pipeline's output                                                                                                                                      | Tool                                                                                                                                                     |
+| Substance matcher                                  | CAS/synonym match, flags ambiguity with a reason code; enforces the closed-world invariant above                                                                                                                                                                                                                                             | Tool                                                                                                                                                     |
+| PDF ingestion + RAG store                          | Chunks/embeds ECHA guidance PDFs                                                                                                                                                                                                                                                                                                             | RAG pipeline                                                                                                                                             |
+| Hazard-class summation engine                      | One pure function per hazard class                                                                                                                                                                                                                                                                                                           | Tools                                                                                                                                                    |
+| Co-formulant eligibility checker                   | Reg. (EU) 2023/574 Annex points 1-3 — CMR 1A/1B substance-identity ban, independent of the hazard-class summation engine                                                                                                                                                                                                                     | Tool                                                                                                                                                     |
+| Note-code/ambiguity resolver                       | The one genuine LLM judgment point: reads retrieved PDF text, returns structured citation                                                                                                                                                                                                                                                    | Agent step (embedded, not top-level)                                                                                                                     |
+| Output formatter                                   | Assembles verdict + citations, including which Annex VI/ATP version was checked                                                                                                                                                                                                                                                              | Workflow step (deterministic)                                                                                                                            |
+| Orchestration                                      | decompose → match → branch(clean/ambiguous) → aggregate → classify → format                                                                                                                                                                                                                                                                  | Workflow (`.then()`/`.branch()`)                                                                                                                         |
+| Eval suite                                         | Vitest for engine; Mastra evals/scorers for citation validity + groundedness + adversarial cases                                                                                                                                                                                                                                             | Evals                                                                                                                                                    |
 
 ## Reference data: sourcing, authority, and versioning
 
@@ -88,7 +88,7 @@ Because Annex VI changes over time, `ClpReferenceEntry`'s provenance (dataset in
 date + ATP version) is captured at the dataset level today —
 `generated/annex-vi.ts`'s `annexViProvenance` records the source filename, ATP23 (the
 version vendored in this repo), and ingestion date. Threading that provenance through to
-each individual verdict's *output* is still later workflow/formatter work (not part of
+each individual verdict's _output_ is still later workflow/formatter work (not part of
 Milestone 2.5), so a verdict is not yet self-describing about which ATP it was checked
 against — only the dataset as a whole is. Re-ingestion (new ATP published) is a manual,
 re-run-the-pipeline-and-diff-the-output process (`npm run ingest:annex-vi`), not automatic
@@ -102,6 +102,7 @@ best-effort-guessed, so a gap in parsing coverage stays visible and reviewable i
 silently producing a false "not classified" for some substance.
 
 **Two separate datasets, two trust levels, never blurred:**
+
 - `src/data/clp-reference/fixtures/dataset.ts` — a small, hand-authored, 14-entry fixture for fast
   engine unit tests, explicitly labeled as a fixture, not verified against a primary
   source.
@@ -115,11 +116,25 @@ silently producing a false "not classified" for some substance.
 These are two different files with two different trust levels, and neither should claim to
 be the other.
 
+**A third tier — the known-safe allowlist** (`src/data/known-safe/`, Milestone 4.5) — is
+deliberately kept separate from both of the above. It is neither Annex VI data nor a fixture:
+it is a small, curated, human-reviewed list of substances confirmed non-hazardous _despite
+having no Annex VI entry_ (water, glycerol, kaolin), each carrying its own review provenance
+(who/when/why, and on what basis). The matcher consults it only _after_ an Annex VI CAS+name
+miss, before flagging `synonymMismatch`, and resolves a hit as a confirmed-clean known-safe
+match (a synthetic empty-facet reference, so the substance is treated as known-not-toxic rather
+than unknown). This does **not** relax the closed-world invariant: it is a per-substance
+exception with recorded justification, never a default "absence means safe" rule — a substance
+in neither Annex VI nor the allowlist still escalates as unmatched, exactly as before. It is the
+curated, auditable counterpart to the deliberately out-of-scope C&L self-notification auto-
+resolution above: instead of trusting company self-classifications, a human vouches for each
+entry by name.
+
 ## Key architecture decision: workflow-first, not a free-roaming agent
 
 The pipeline is a fixed DAG with only one point of genuine open-ended reasoning
-(ambiguous-match/note-code resolution). Letting an LLM decide *whether* to run the
-summation step or *whether* to check a CMR threshold adds risk (skipped steps,
+(ambiguous-match/note-code resolution). Letting an LLM decide _whether_ to run the
+summation step or _whether_ to check a CMR threshold adds risk (skipped steps,
 nondeterminism) with no benefit. The ambiguity-resolution step is scoped as a single
 embedded LLM node inside an otherwise deterministic workflow.
 
