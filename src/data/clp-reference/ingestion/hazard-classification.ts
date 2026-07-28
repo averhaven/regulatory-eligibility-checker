@@ -88,7 +88,10 @@ export function parseHazardClassCodePairs(
  * are recognized-and-discarded as `irrelevant`, not rejected — only a line that looks like it
  * belongs to a v1 family but doesn't parse cleanly is a `reject`.
  */
-export function classifyHazardLine(classTextRaw: string, hCodeRaw: string): HazardLineResult {
+export function classifyHazardLine(
+  classTextRaw: string,
+  hCodeRaw: string,
+): HazardLineResult {
   const text = stripMarkerSuffix(classTextRaw);
   const hCode = stripHCodeSuffix(hCodeRaw);
 

@@ -10,21 +10,31 @@ import { rejectsByColumn, runIngestion } from './pipeline.js';
 async function main(): Promise<void> {
   const { sheetRowCount, entries, rejects, provenance } = await runIngestion();
 
-  assert.ok(sheetRowCount > 1000, `expected a substantial sheet row count, got ${sheetRowCount}`);
+  assert.ok(
+    sheetRowCount > 1000,
+    `expected a substantial sheet row count, got ${sheetRowCount}`,
+  );
   assert.ok(entries.length > 0, 'expected at least one entry to be emitted');
 
   const byColumn = rejectsByColumn(rejects);
   const rejectRate = rejects.length / sheetRowCount;
 
-  console.log(`Annex VI ingestion smoke check (ATP${provenance.atpVersion}, ${provenance.sourceFile})`);
+  console.log(
+    `Annex VI ingestion smoke check (ATP${provenance.atpVersion}, ${provenance.sourceFile})`,
+  );
   console.log(`  sheet rows read:  ${sheetRowCount}`);
   console.log(`  entries emitted:  ${entries.length}`);
-  console.log(`  rejects:          ${rejects.length} (${(rejectRate * 100).toFixed(2)}%)`, byColumn);
+  console.log(
+    `  rejects:          ${rejects.length} (${(rejectRate * 100).toFixed(2)}%)`,
+    byColumn,
+  );
 
   if (rejects.length > 0) {
     console.log('  reject samples (up to 10):');
     for (const reject of rejects.slice(0, 10)) {
-      console.log(`    [${reject.column}] ${reject.indexNumber}: ${reject.reason} — ${reject.rawText}`);
+      console.log(
+        `    [${reject.column}] ${reject.indexNumber}: ${reject.reason} — ${reject.rawText}`,
+      );
     }
   }
 

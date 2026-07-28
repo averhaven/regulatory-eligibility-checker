@@ -1,6 +1,10 @@
 import type { AnnexViProvenance } from './types.js';
 
-export function buildProvenance(sourceFile: string, atpVersion: number, ingestedAt: Date): AnnexViProvenance {
+export function buildProvenance(
+  sourceFile: string,
+  atpVersion: number,
+  ingestedAt: Date,
+): AnnexViProvenance {
   return {
     sourceFile,
     atpVersion,

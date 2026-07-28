@@ -107,7 +107,9 @@ describe('assembleRowsForSheetRow', () => {
     ]);
     expect(result.rows[0]?.casNumber).toBe('11138-47-9');
     expect(result.rows[1]?.casNumber).toBeUndefined();
-    expect(result.rows[0]?.cmr).toEqual([{ endpoint: 'reproductiveToxicity', category: '1B' }]);
+    expect(result.rows[0]?.cmr).toEqual([
+      { endpoint: 'reproductiveToxicity', category: '1B' },
+    ]);
   });
 
   it('rejects on a G/H line-count mismatch and emits no rows', () => {
