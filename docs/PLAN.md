@@ -11,8 +11,12 @@ Resolved:
 - **Hazard classes for v1**: acute toxicity + skin/eye corrosion + CMR. Three distinct
   calculation shapes (ATE-weighted, straight additivity, single-substance threshold)
   without M-factor weighting. Aquatic toxicity (M-factor-weighted) is a later addition.
-- **LLM provider**: OpenRouter, model `openrouter/poolside/laguna-xs-2.1`, used for the
-  ambiguity-resolution step only.
+- **LLM provider**: OpenRouter, model `poolside/laguna-xs-2.1` (verified present in
+  OpenRouter's catalogue 2026-07-30, alongside a `:free` variant; written elsewhere as
+  `openrouter/poolside/laguna-xs-2.1`, where `openrouter/` is the AI-SDK provider prefix
+  rather than part of the model id), used for the ambiguity-resolution step only. Note that
+  OpenRouter publishes **no embedding models**, so embeddings come from elsewhere — see
+  "Embeddings provider" below.
 - **CLP reference dataset**: two separate datasets, not one. (1) A small hand-authored
   fixture set (`src/data/clp-reference/fixtures/dataset.ts`) covering the substances used in the
   mock formulations, for fast Vitest engine coverage — labeled as a fixture, not verified
@@ -41,7 +45,147 @@ Resolved:
   whether the _finished formulation_ itself must carry a hazard label; this decides whether
   a _co-formulant substance_ may be used at all. v1 implements only points 1-3 of the
   Annex's 10 criteria (CMR 1A/1B) — see the TODO below for points 4-10. (See Milestone 3.)
-- **Vector store for RAG**: local/embedded store (no external service to stand up).
+- **Vector store for RAG**: local/embedded store (no external service to stand up) —
+  `@mastra/libsql`'s `LibSQLVector`, a file-backed SQLite database.
+- **Retrieval strategy for the guidance corpus (Milestone 5)**: hybrid, not pure vector
+  search. Two tool shapes on the same agent, which chooses between them. (1) _Addressed
+  lookup_ for material the matcher already hands over a key for — note codes and index
+  numbers. When `relevantNoteCode` fires, the agent needs Note B specifically, and a
+  similarity search can return Note D with no upside traded for that risk; measured against
+  the real dataset, 1,036 of 3,740 entries carry note codes drawn from a closed set of 27,
+  and all 138 grouping-entry index numbers are known exactly. (2) _Vector search_ over the
+  long-form guidance (~700 pages of CLP Criteria Parts 1 and 3), where a question like "how
+  does an SCL apply when a substance arrives via two formulants" has no lookup key at all.
+  This is a retrieval-accuracy decision, not a reduce-the-LLM decision — the agent calls
+  every tool and makes every judgment either way.
+- **What the agent returns (Milestones 5-6)**: resolved _reference data_, never an authored
+  verdict.
+  The agent's output is a `ClpReferenceEntry` plus citations ("this declaration is
+  chlorpyrifos, CAS 2921-88-2, per §X of document Y"), which is then fed back through the
+  same deterministic classifiers built in Milestone 2. The LLM decides what the substance
+  is and which rule applies; it never decides what the number is. This is what lets the
+  agent do genuine regulatory judgment without violating the "never an LLM-asserted number"
+  invariant — and it is why the finished deterministic engine is an asset to the agent
+  layer rather than something the agent competes with.
+- **Where the human reviews (Milestone 6)**: at the end, on the finished verdict — not
+  per-resolution, mid-workflow. An earlier draft had the workflow `suspend()` on each ambiguous
+  substance so a reviewer approved that resolution in isolation before it reached the
+  classifiers; `fieldclearGranular` alone would mean several suspend/resume cycles before any
+  verdict existed. End-of-run review is better here for a reason specific to this codebase: the
+  classifiers are pure functions, so a rejected resolution costs one recompute — milliseconds —
+  and the reviewer gets to see what a resolution actually _did_ to the verdict, which is far
+  more informative than approving "this declaration is chlorpyrifos" with no consequences
+  visible. `suspend()`/`resume()` is still the mechanism, invoked once at the end.
+
+  This does not weaken the "never an LLM-asserted number" invariant, but it does require
+  stating the invariant more precisely: the LLM never _authors_ the verdict (numbers come from
+  pure functions, rulings from cited clauses), and the finished verdict is not trusted until a
+  named human signs off. "The agent never produces the verdict" and "the human reviews the
+  verdict the agent contributed to" are both true and easy to read as contradictory — see
+  ARCHITECTURE.md's agent-architecture section.
+
+- **Accuracy over cost (Milestones 6, 8)**: every ambiguous substance goes to the agent,
+  including the 742 entries that fire `missingScl` and nothing else. Skipping the document check
+  on cases where the generic limit "obviously" applies does not save work, it relocates it: if
+  the agent does not go and read the guidance, the human reviewer has to, which defeats the
+  purpose of the application. Cost is therefore not a design constraint here; reviewer time is.
+  This reframes Milestone 8's metric — the headline number is not tokens saved on the clean
+  path but whether a citation spares a reviewer from opening a 700-page PDF.
+- **Guidance corpus source set (Milestone 5)**: four documents, picked one per ambiguity
+  reason code rather than by corpus size. Which document answers which reason code:
+
+  | Reason code        | The reviewer's question                        | Source                            |
+  | ------------------ | ---------------------------------------------- | --------------------------------- |
+  | `relevantNoteCode` | "what does Note B mean for this row?"          | Consolidated CLP, Annex VI Part 1 |
+  | `groupingEntry`    | "does this group entry cover my substance?"    | Consolidated CLP, Annex VI Part 1 |
+  | `missingScl`       | "does the generic limit apply correctly here?" | CLP Criteria Part 3 + Annex I     |
+  | `synonymMismatch`  | "what substance is 'Dursban Technical'?"       | Naming guidance + ECHA CHEM API   |
+
+  Note that substance _identity_ is never resolved from the regulation text — that comes from
+  the naming guidance and the ECHA CHEM naming API. The 27MB consolidated text earns its place
+  solely because it is the only source where the note definitions themselves exist.
+
+  - _Consolidated CLP Reg. (EC) 1272/2008, Annex VI Part 1 + Annex I §1.5/3.x_ — the note
+    code definitions (A–X, 1–12), index-number decoding, and group-entry rules. Fetched from
+    the EU Publications Office Cellar (CELEX `02008R1272-20260501`), which is scriptable and
+    verified reachable — unlike EUR-Lex's own front end, which is WAF-gated. Verified
+    2026-07-30: this is a single ~27MB **XHTML** document (there is no PDF variant), so it
+    needs its own extraction path distinct from the PDF sources below, and `page` is not a
+    usable citation anchor for it. Annex VI Table 3 itself is deliberately **excluded** from
+    extraction — see "Cellar extraction scope" below.
+  - _Guidance on the Application of the CLP Criteria, Part 1_ — general principles and worked
+    examples.
+  - _Guidance on the Application of the CLP Criteria, Part 3_ — health hazards, including the
+    SCL-setting principles behind `missingScl`.
+  - _Guidance for identification and naming of substances under REACH and CLP_ —
+    mono-constituent/multi-constituent/UVCB naming, for `synonymMismatch`.
+
+  **The three ECHA documents' versions are not yet verified.** Earlier drafts of this decision
+  asserted Parts 1/3 at v5.0, the naming guidance at v3.0, and a November 2024 five-way split
+  of the formerly monolithic guidance. None of that has been observed — the WAF (below) blocked
+  every attempt to fetch them — and it cannot be reconciled with Milestone 2's claim that the
+  engine was validated against **v6.0** §3.1.5.3. Per this project's provenance discipline
+  those numbers are recorded here as unverified guesses, to be replaced with observed versions
+  during acquisition; the §3.1.5.3 worked examples must also be re-located in whatever edition
+  actually arrives.
+
+- **Guidance document acquisition (Milestone 5)**: manual, one-time download, not a
+  headless fetch. Every `echa.europa.eu` guidance PDF returns HTTP 403 behind an Azure WAF
+  challenge — not a captcha, no puzzle to solve; a real browser session clears it
+  transparently, so the 3 ECHA PDFs are downloaded by hand once and committed, the same as
+  the vendored Annex VI xlsx. sha256 is recorded per file; since ECHA reuses the same URL
+  across document versions, a changed sha256 on a later check means a new document version
+  and must fail loudly rather than silently re-ingest.
+
+  The one scriptable source, verified working 2026-07-30:
+
+  ```
+  curl -sL "https://publications.europa.eu/resource/celex/02008R1272-20260501" \
+    -H "Accept: application/xhtml+xml" -H "Accept-Language: eng"
+  ```
+
+  The `Accept-Language` header is required — without it Cellar returns HTTP 400 ("Invalid
+  content type CONTENT_STREAM for WORK without language"), and `Accept: application/pdf`
+  404s. It resolves to `cellar:6152194b-4379-11f1-8095-01aa75ed71a1`, ~27MB, sha256
+  `161d4010352e00b79b6b76ee21f30388bf13e72261e158f88446345105f1aa81`, self-identifying as
+  `32008R1272 — EN — 01.05.2026 — 030.001`.
+
+- **Cellar extraction scope (Milestone 5)**: extract the articles and annex _prose_, but hard-
+  exclude Annex VI Table 3's rows, with the exclusion enforced in the extractor and its
+  skipped-row count logged. Table 3 is already ingested as the `generated/` tier; chunking it
+  again as prose would put a second, unverified copy of legally binding classification data in
+  the vector store, which the agent could then cite in preference to the deterministic dataset.
+  That is precisely the tier-blurring the architecture forbids. Everything else stays in —
+  notably Article 10, which defines specific concentration limits and is directly relevant to
+  `missingScl`.
+
+- **Annex VI edition alignment (Milestone 5)**: the spreadsheet says _which_ notes a substance
+  carries (ATP23, `generated/`); the regulation text says what those notes _mean_ (consolidated
+  CLP). They are separate downloads on separate release schedules, and note wording does get
+  amended — so quoting one edition's definition to explain another edition's row is a real
+  failure mode. Corpus ingestion therefore compares the regulation text's edition against the
+  dataset's ATP number and **refuses to build** if they differ, forcing a matching pair to be
+  downloaded. Same spirit as the changed-sha256 rule above: fail loudly rather than produce
+  quietly mismatched citations. (The consolidated text fetched above incorporates amending acts
+  including 2024/197, 2024/2564 and 2024/2865 — whether that set corresponds to ATP23 is itself
+  one of the things this check has to establish.)
+
+- **Guidance corpus vendoring (Milestone 5)**: commit the acquired source documents _and_ the
+  extracted chunk JSON; gitignore the LibSQL vector database and rebuild it locally from the
+  committed chunks. This mirrors the Annex VI precedent exactly (vendor the source artifact,
+  commit the generated output) and keeps a large binary that churns on every re-ingest out of
+  git, while still letting CI validate citations against committed chunks. Consequence: a
+  fresh clone can run `guidance:query` after one local rebuild step, without needing to get
+  past the WAF itself.
+
+- **Embeddings provider (Milestone 5)**: a local, in-process embedding model (e.g. BGE-small
+  via fastembed/transformers) — no API key, no per-run cost, and CI can rebuild the vector DB
+  offline. This is forced rather than preferred: OpenRouter, the provider chosen for the agent,
+  publishes 367 models and **zero** embedding models (verified 2026-07-30), so it cannot supply
+  a vector at all. Embedding quality is the acceptable trade here for the same reason the
+  retrieval strategy is hybrid — the precision-critical lookups (`lookupNote`,
+  `lookupIndexEntry`) are addressed, not similarity-based, so a smaller embedder degrades only
+  the open-ended `searchGuidance` path.
 - **Formulant composition depth**: declared composition only (no below-SDS-threshold
   trace-impurity layer). Optionally mix in a small subset of formulants modeled as
   "own-manufactured" (fuller internal spec) during dataset design at Milestone 1, if that
@@ -105,12 +249,13 @@ Still open — confirm when the relevant milestone starts:
   glycerol, kaolin) is now consulted by `buildSubstanceMatcher` after an Annex VI miss, before
   flagging `synonymMismatch`, resolving those substances as confirmed-clean known-safe matches
   instead of escalating.
-- **PDF source set**: name the specific ECHA guidance documents to ingest (e.g. the CLP
-  mixtures guidance document, Annex VI note-code explanations). Confirm at Milestone 5. Note
-  the note-code _reference letters/numbers_ (A, B, C…, 1, 2, 3…) are now captured on real
-  entries by Milestone 2.5's ingestion (`ClpReferenceEntry.noteCodes`), but their _meaning_
-  is not — that text lives in CLP Annex VI Part 1 itself, which should probably be one of
-  the documents in this source set, not just the general mixtures guidance.
+- ~~**PDF source set**: name the specific ECHA guidance documents to ingest.~~ Resolved —
+  see "Guidance corpus source set (Milestone 5)" under Resolved above. The guess recorded
+  here was right on one point: the note-code _reference letters/numbers_ captured by
+  Milestone 2.5's ingestion (`ClpReferenceEntry.noteCodes`) have their _meaning_ defined in
+  CLP Annex VI Part 1, not in the general mixtures guidance, so Annex VI Part 1 is in the
+  source set — and it turns out to be the one document that needs no manual acquisition at
+  all, since the Cellar endpoint serving it is scriptable while ECHA's own PDFs are not.
 
 Milestone 2 correction — **`src/data/clp-reference/fixtures/dataset.ts`'s header comment overclaimed
 its provenance.** It says the 14 rows were "sourced from the consolidated Annex VI
@@ -334,15 +479,92 @@ Dursban Technical still escalates), an end-to-end block in `formulation.test.ts`
 excluded from the unknown-toxicity correction against the real dataset), and
 `src/data/known-safe/known-safe.test.ts` (schema + provenance validation).
 
-### 5. PDF ingestion + RAG store
+### 5. Guidance corpus + retrieval tools
 
-Chunk and embed the real ECHA guidance PDFs (source set confirmed here, see Decisions)
-into the local/embedded vector store.
+Acquire the real regulatory source documents, extract them into citable, addressable units,
+and expose them as Mastra tools. Introduces Mastra (`@mastra/core`, `@mastra/rag`,
+`@mastra/libsql`), which earns its place here rather than sitting unused: agent tools plus
+the vector store.
 
-### 6. Ambiguity-resolution agent step + citation schema
+Re-cut from the original "PDF ingestion + RAG store" framing so the milestone delivers
+something runnable — it ends with a working `npm run guidance:query`, not just a populated
+database. See the "Guidance corpus source set", "Guidance document acquisition", and
+"Retrieval strategy" decisions above for the source set and the two-tool retrieval shape.
 
-The one genuine LLM judgment point: reads retrieved PDF text, returns a Zod-enforced
-structured citation (chunk ID, table row, or PDF clause) — never free text.
+Planned deliverables: `src/data/guidance/` (a fourth data tier, kept separate from the
+fixture/generated/known-safe three — see ARCHITECTURE.md); an acquisition + extraction
+pipeline following the `clp-reference/ingestion/` layering convention (pure parsers ->
+`pipeline.ts` with no writes -> `run.ts` writes -> opt-in `smoke-check.ts`), with **two
+extraction paths** since the sources are not one format: XHTML for the consolidated
+regulation, PDF for the three ECHA guidance documents; section-addressed chunks carrying
+citation anchors so a citation reads "Annex VI Part 1, Note B" rather than "chunk 447"; a
+rejects sidecar for anything unchunkable, mirroring `annex-vi.rejects.json` and the
+ingestion-time closed-world invariant; the ATP/edition-alignment check described under
+Decisions; a Mastra instance with `LibSQLStore` (workflow snapshots) and `LibSQLVector`
+(embeddings, from the local embedder); and four retrieval tools — `lookupNote`,
+`lookupIndexEntry`, `searchGuidance`, `lookupSubstanceIdentity`.
+
+The citation anchor is format-dependent, not one flat shape: `documentId`, `docVersion`,
+`section` and `noteCode?` apply to every chunk, while `page` exists **only** on PDF-derived
+chunks — the consolidated regulation is XHTML and has no pages, so requiring `page` everywhere
+would mean inventing one for the single document that carries the note definitions.
+
+`lookupSubstanceIdentity` wraps ECHA CHEM's undocumented but working JSON API
+(`chem.echa.europa.eu/api-substance/v1/substance`; real parameters are `pageIndex`, `pageSize`,
+`searchText`). Verified 2026-07-30: it returns full synonym sets, obsolete CAS numbers and index
+numbers — for boric acid, index `005-007-00-2` plus five CAS numbers — which is better identity
+data than any PDF for `synonymMismatch`. It is unversioned and could break without notice, so it
+gets wrapped and cached rather than depended on directly.
+
+Two constraints on that tool, both non-optional:
+
+- **Naming data only.** It may return names, synonyms, current and obsolete CAS numbers, EC
+  numbers and index numbers, and is structurally blocked from returning any classification
+  field — enforced by the wrapper's own schema, not by prompt wording. This revisits, narrowly,
+  the standing decision to keep C&L self-notification data out of v1 (ARCHITECTURE.md): C&L may
+  help _find_ the right Annex VI row, but may never _substitute_ for one. The original objection
+  was to trusting company-submitted classifications, which naming data does not touch.
+- **Ranked candidates, not one answer.** The data is visibly dirty: the top hit for
+  `formaldehyde` is a record named "Reaction mass of 50-00-0 and 67-56-1" whose CAS field is the
+  literal string `"-"` and whose IUPAC name list contains the literal string `"test"`. The agent
+  must be shown several candidates and state which it picked and why.
+
+One engine change is needed: `AmbiguousSubstanceSummary` (`src/engine/index.ts`) currently
+drops `reference`, so `noteCodes` and `indexNumber` — exactly the keys the addressed-lookup
+tools need — are unreachable from the verdict. Both get added to the summary.
+
+### 6. Ambiguity-resolution agent + citation schema + human verification
+
+The one genuine LLM judgment point. A Mastra agent reads retrieved regulatory text and
+returns a Zod-enforced structured resolution — never free text, and never a number (see
+"What the agent returns" under Decisions).
+
+Planned deliverables: a Mastra agent on OpenRouter `poolside/laguna-xs-2.1` (verified present
+in OpenRouter's catalogue, alongside a `:free` variant; the `openrouter/` prefix used elsewhere
+in these docs is the AI-SDK provider prefix, not part of the model id) wired to Milestone 5's
+tools; `ResolutionSchema` (`resolved`, `reference?`, `citations[]`, `confidence`, `reasoning`)
+where every citation must reference a real ingested chunk — validated against the store, not
+trusted; the resolved reference fed back through the existing deterministic classifiers; and
+workflow suspend/resume so a human approves, rejects, or corrects the finished verdict.
+`FormulationVerdict` gains resolution and approval provenance, so the final output distinguishes
+three kinds of claim: numbers traced to pure functions, rulings traced to cited clauses, and
+approvals traced to a named human.
+
+Every ambiguous substance is routed to the agent, including the `missingScl`-only cases — see
+"Accuracy over cost" under Decisions. On the real dataset that means the agent path is the
+common path, not an exception: 2,034 of 3,740 Annex VI entries (54.4%) carry at least one reason
+code.
+
+Human-in-the-loop is a Mastra native primitive here, not custom plumbing: a step calls
+`suspend()`, the run snapshot persists to `LibSQLStore`, and `resume()` continues from any
+interface later. The gate sits **after** the classifiers, on the assembled verdict, rather than
+inside the loop over ambiguous substances — see "Where the human reviews" under Decisions for
+why. Because the classifiers are pure, a reviewer rejecting one resolution costs a single
+recompute, so nothing is lost by deferring review to the end.
+
+Two of the four mock formulations already exercise this path end to end: `agriguard480ec`
+(formaldehyde, real note codes B/D/F) and `fieldclearGranular` (also boric acid — grouping
+entry, note 11, and a missing SCL simultaneously).
 
 ### 7. Workflow orchestration end-to-end + observability
 
@@ -355,6 +577,12 @@ Mastra evals/scorers: schema validity, citation groundedness, adversarial-case h
 Extend with token-usage/cost logging (clean-match path vs. ambiguous-fallback path) and
 guardrail/adversarial fixtures (malformed PDF chunk, contradictory retrieved text,
 ungrounded-citation attempts).
+
+The headline metric is **reviewer time saved, not tokens saved** — see "Accuracy over cost"
+under Decisions. Token/cost logging stays, but as an operational number rather than the thing
+being optimised: with 54.4% of Annex VI entries flagged, a cost comparison between the clean
+and ambiguous paths says little, whereas "did the citation let a reviewer confirm this without
+opening the guidance PDF" is the question the application exists to answer.
 
 ### 9. Minimal API + frontend
 
@@ -384,4 +612,31 @@ the corrected Milestone 2 follow-ups. Milestone 4.5 added the known-safe substan
 (`src/data/known-safe/`, seeded with water/glycerol/kaolin) as a third, provenance-tracked data
 tier the matcher consults after an Annex VI miss — resolving those fillers as confirmed-clean
 known-safe matches instead of escalating, without weakening the closed-world invariant for any
-other substance. Milestone 5 (PDF ingestion + RAG store) is next.
+other substance.
+
+Milestone 5 (guidance corpus + retrieval tools) is next, and Milestones 5 and 6 were re-cut
+while planning it. The original split — "build a RAG store" then "add an LLM step" — left
+Milestone 5 with no runnable behaviour and deferred every interesting decision to Milestone 6. The boundary now falls so that Milestone 5 ends with a queryable corpus
+(`npm run guidance:query`) and Milestone 6 adds the agent and human verification on top.
+The open "PDF source set" decision is closed as part of that (see Decisions). Mastra arrives
+at Milestone 5 as originally planned.
+
+The measurements that shaped this — taken against the real 3,740-entry dataset, and worth
+keeping because they say how often each agent path will actually fire: `relevantNoteCode`
+covers 1,036 entries drawn from a closed set of 27 note codes; `groupingEntry` covers 458
+entries across 138 index numbers; `missingScl` fires on 1,645 of 1,678 CMR entries, because
+a missing SCL is the normal case and the generic limit already applies. **In total 2,034 of
+3,740 entries (54.4%) fire at least one reason code, and 742 fire `missingScl` alone** — so the
+agent path is the common path, not the exception, which is why "accuracy over cost" is recorded
+as an explicit decision above rather than left implicit. One caveat on the grouping-entry
+figure: all 138 groups have siblings that agree on every _v1_ hazard facet, but v1 deliberately
+excludes aquatic toxicity and M-factors, which is exactly where Annex VI group entries usually
+diverge — so that agreement is a scope artifact, not a fact about Annex VI, and it should not be
+read as evidence that grouping entries are uninteresting.
+
+Two claims that earlier drafts of this plan asserted from recall have since been checked against
+the real consolidated regulation text and one was wrong. Annex VI Part 1 defines notes **A–X and
+1–12**, not "A–U, 1–10": the `X`, `11` and `12` codes appearing in the ingested dataset are
+genuine, and `note-codes.ts` is correct to emit them. The dataset uses 27 of the defined codes;
+the rest are defined but unused by v1-relevant rows. The three ECHA guidance version numbers
+remain unverified — see the source-set decision.
